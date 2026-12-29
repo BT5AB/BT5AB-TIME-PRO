@@ -20,7 +20,8 @@ TIME = re.compile(r"(?i)(\bTime\s*:\s*)((?:[01]\d|2[0-3]):[0-5]\d)(?!\d)")
 ZONE = re.compile(r"\s*\(([+-])(\d{1,2})(?::([0-5]\d))?\)")
 FRAME = re.compile(r"(?i)\bTimeframe\s*:\s*M\s*(\d+)\b")
 DIRECTION = re.compile(r"(?i)\bDirection\s*:\s*")
-RESULT = re.compile(r"(?im)^\s*[\W_]*\b(?:Result|Resultado)\s*:")
+RESULT = re.compile(r"(?im)^\s*[^\w\n]*\b(?:(?:Result|Resultado)\s*:|(?:WIN|WON|LOSS|LOST|PROFIT|GREEN|RED|GALE)\b)")
+TEST = re.compile(r"(?i)رسالة اختبار|\btest message\b")
 MAX_UNZONED_SIGNAL_AGE = 60
 WEBHOOK_PATH = "/telegram/webhook"
 TOKEN = ""
@@ -106,13 +107,15 @@ def relay(update):
             return
         original = msg.get("text") or msg.get("caption") or ""
         frame = FRAME.search(original)
-        if frame and frame.group(1) != "1":
+        if time.time() - msg.get("date", 0) >= 60:
+            LOG.info("SKIP old post message_id=%s", key[1])
+        elif frame and frame.group(1) != "1":
             LOG.info("SKIP timeframe M%s message_id=%s", frame.group(1), key[1])
         elif expired_signal(original, msg.get("date"), time.time()):
             LOG.info("SKIP expired signal message_id=%s", key[1])
-        elif RESULT.search(original):
+        elif RESULT.search(original) or (TIME.search(original) and not DIRECTION.search(original) and not TEST.search(original)):
             # A source result must not be represented as a result of the shifted trade.
-            LOG.info("SKIP source result message_id=%s", key[1])
+            LOG.info("SKIP source result or non-signal timed post message_id=%s", key[1])
         else:
             changed = change_time(original)
             LOG.info("RECEIVED message_id=%s age=%.1fs", key[1], time.time() - msg.get("date", time.time()))
